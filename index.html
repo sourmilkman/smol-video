@@ -143,6 +143,11 @@
       <h3>Honest limitations</h3>
       <ul>
         <li>
+          <strong>HEVC / H.265 won't preview in Android Chrome &amp; Firefox.</strong>
+          The app still converts it (FFmpeg decodes HEVC fine) — output is H.264, which
+          is previewable. Common with iPhone-recorded videos and newer Android cameras.
+        </li>
+        <li>
           <strong>WMV is iffy.</strong> Older WMV1/WMV2 streams usually decode; newer VC-1
           (WMV3 / WVC1) may fail.
         </li>

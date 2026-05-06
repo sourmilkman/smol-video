@@ -45,6 +45,11 @@ Downloads automatically.
 
 ## Limitations (the honest list)
 
+- **HEVC / H.265 won't preview in Android Chrome or Firefox** — those browsers
+  refuse to decode HEVC in `<video>`, so the in-app preview shows a broken
+  image and the metadata badges read "unknown". The convert still works:
+  FFmpeg.wasm decodes HEVC just fine and the H.264 output is previewable.
+  Common with iPhone-recorded videos and newer Android cameras.
 - **WMV is not guaranteed.** WMV1/WMV2 usually decodes; newer VC-1 (WMV3 /
   WVC1) often doesn't, because the codec's not in the stock FFmpeg.wasm core.
 - **~2 GB memory ceiling.** Transcoding runs in WebAssembly. Files much over

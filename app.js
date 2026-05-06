@@ -161,24 +161,35 @@ async function loadFile(file) {
 
   // Probe metadata via a hidden video element (separate from the visible preview,
   // so we still get a width/height for files the browser can't actually decode for playback).
+  // Mobile Chromium often won't bother loading metadata for an off-DOM element, so attach it.
   const probe = document.createElement('video');
   probe.preload = 'metadata';
   probe.muted = true;
+  probe.playsInline = true;
+  probe.style.cssText = 'position:absolute;width:1px;height:1px;opacity:0;pointer-events:none;';
+  document.body.appendChild(probe);
   const url = URL.createObjectURL(file);
   probe.src = url;
 
   const meta = await new Promise((resolve) => {
     let resolved = false;
-    const finish = (data) => { if (!resolved) { resolved = true; resolve(data); } };
-    probe.addEventListener('loadedmetadata', () => {
-      finish({
-        width: probe.videoWidth || 0,
-        height: probe.videoHeight || 0,
-        duration: isFinite(probe.duration) ? probe.duration : 0,
-      });
+    const finish = (data) => {
+      if (resolved) return;
+      resolved = true;
+      probe.removeAttribute('src');
+      probe.load();
+      probe.remove();
+      resolve(data);
+    };
+    const onMeta = () => finish({
+      width: probe.videoWidth || 0,
+      height: probe.videoHeight || 0,
+      duration: isFinite(probe.duration) ? probe.duration : 0,
     });
+    probe.addEventListener('loadedmetadata', onMeta);
+    probe.addEventListener('loadeddata', onMeta);
     probe.addEventListener('error', () => finish({ width: 0, height: 0, duration: 0 }));
-    setTimeout(() => finish({ width: 0, height: 0, duration: 0 }), 4000);
+    setTimeout(() => finish({ width: 0, height: 0, duration: 0 }), 10000);
   });
 
   const ext = (file.name.split('.').pop() || '').toLowerCase();
@@ -203,6 +214,14 @@ async function loadFile(file) {
   updateResolutionUI();
   updateQualityUI();
   warnIfRisky(file, ext);
+
+  if (!meta.width || !meta.height) {
+    showToast(
+      'Your browser can’t preview this video (often HEVC / H.265). Conversion will still try — output will be H.264 and previewable.',
+      'warn',
+      7000
+    );
+  }
 
   dropzone.hidden = true;
   editor.hidden = false;
@@ -262,7 +281,7 @@ function updateResolutionUI() {
   resValue.textContent = `${Math.round(pct * 100)}%`;
   resHint.textContent = w
     ? `Output: ${w} × ${h}`
-    : 'Output: scale only (dimensions unknown)';
+    : `Output: ${Math.round(pct * 100)}% of original (dimensions read at encode time)`;
   updateEstimate();
 }
 
@@ -289,7 +308,8 @@ async function ensureFfmpeg() {
   setProgress(0, 'Loading the engine… (~30 MB, one time)');
   const ff = new FFmpeg();
   ff.on('log', ({ message }) => {
-    // Useful in devtools when things go wrong.
+    // Parse stream info to back-fill metadata when the browser couldn't preview the file.
+    parseFfmpegLog(message);
     // eslint-disable-next-line no-console
     console.debug('[ffmpeg]', message);
   });
@@ -303,6 +323,35 @@ async function ensureFfmpeg() {
   });
   state.ffmpeg = ff;
   return ff;
+}
+
+// Parse `ffmpeg -i` style log lines to recover dimensions / duration when
+// the browser can't decode the file (e.g. HEVC). Updates the badges live.
+function parseFfmpegLog(line) {
+  if (!state.meta || !line) return;
+  if (!state.meta.width || !state.meta.height) {
+    const m = line.match(/Video:[^,]*,[^,]*,\s*(\d{2,5})x(\d{2,5})/);
+    if (m) {
+      const w = parseInt(m[1], 10);
+      const h = parseInt(m[2], 10);
+      if (w && h) {
+        state.meta.width = w;
+        state.meta.height = h;
+        badgeDims.textContent = `${w} × ${h}`;
+        updateResolutionUI();
+      }
+    }
+  }
+  if (!state.meta.duration) {
+    const d = line.match(/Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)/);
+    if (d) {
+      const dur = parseInt(d[1], 10) * 3600 + parseInt(d[2], 10) * 60 + parseFloat(d[3]);
+      if (dur > 0) {
+        state.meta.duration = dur;
+        badgeDuration.textContent = formatDuration(dur);
+      }
+    }
+  }
 }
 
 async function transcodeAndSave() {
@@ -321,12 +370,16 @@ async function transcodeAndSave() {
     setProgress(0, 'Reading file…');
     await ff.writeFile(inputName, await fetchFile(state.file));
 
-    const { w, h } = getOutputDims();
+    const { pct } = getOutputDims();
     const crf = QUALITY_CRF[parseInt(qSlider.value, 10)];
 
-    const args = ['-i', inputName];
-    if (w && h) args.push('-vf', `scale=${w}:${h}:flags=lanczos`);
-    args.push(
+    // Ratio-based scale works whether or not we know source dims.
+    // trunc(.../2)*2 keeps the result on even pixels (H.264 requirement).
+    const scaleExpr = `scale='trunc(iw*${pct}/2)*2':'trunc(ih*${pct}/2)*2':flags=lanczos`;
+
+    const args = [
+      '-i', inputName,
+      '-vf', scaleExpr,
       '-c:v', 'libx264',
       '-preset', 'fast',
       '-crf', String(crf),
@@ -334,8 +387,8 @@ async function transcodeAndSave() {
       '-c:a', 'aac',
       '-b:a', '128k',
       '-movflags', '+faststart',
-      outputName
-    );
+      outputName,
+    ];
 
     setProgress(0, 'Encoding…');
     const code = await ff.exec(args);
