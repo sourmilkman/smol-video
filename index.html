@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+  <meta name="theme-color" content="#0b0b14" />
+  <title>smol video — shrink your videos</title>
+  <meta name="description" content="A tiny PWA that does the opposite of upscaling. Drop a video, slide it smol, save it back." />
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <link rel="icon" href="./icons/icon.svg" type="image/svg+xml" />
+  <link rel="apple-touch-icon" href="./icons/icon.svg" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div class="bg-orbs" aria-hidden="true">
+    <span class="orb orb-1"></span>
+    <span class="orb orb-2"></span>
+    <span class="orb orb-3"></span>
+  </div>
+
+  <header class="topbar">
+    <div class="brand">
+      <img src="./icons/icon.svg" alt="" width="36" height="36" />
+      <div>
+        <h1>smol video</h1>
+        <p class="tagline">the opposite of upscaling</p>
+      </div>
+    </div>
+    <div class="topbar-actions">
+      <button id="installBtn" class="ghost" hidden>Install app</button>
+      <a class="ghost" href="#about">About</a>
+    </div>
+  </header>
+
+  <main>
+    <section id="dropzone" class="card dropzone" aria-label="Drop a video here">
+      <input id="fileInput" type="file" accept="video/*,.wmv,.mov,.mp4,.mkv,.webm,.avi" hidden />
+      <div class="dropzone-inner">
+        <div class="drop-icon" aria-hidden="true">
+          <svg viewBox="0 0 64 64" width="64" height="64">
+            <rect x="6" y="14" width="42" height="36" rx="6" fill="none" stroke="currentColor" stroke-width="3"/>
+            <polygon points="48,24 48,40 60,32" fill="currentColor"/>
+            <path d="M14 56 h26" stroke="currentColor" stroke-width="3" stroke-linecap="round" opacity="0.5"/>
+          </svg>
+        </div>
+        <h2>Drop a video here</h2>
+        <p>or <button id="pickBtn" class="link">choose a file</button></p>
+        <p class="muted small">mp4 · mov · webm · mkv · avi · wmv*</p>
+      </div>
+    </section>
+
+    <section id="editor" class="card editor" hidden>
+      <div class="editor-grid">
+        <div class="preview-wrap">
+          <video id="preview" playsinline muted controls></video>
+          <div class="badges">
+            <span id="badgeFormat" class="badge">—</span>
+            <span id="badgeDims" class="badge">—</span>
+            <span id="badgeSize" class="badge">—</span>
+            <span id="badgeDuration" class="badge">—</span>
+          </div>
+        </div>
+
+        <div class="controls">
+          <div class="control">
+            <div class="control-head">
+              <label for="resSlider">Resolution</label>
+              <span id="resValue" class="control-value">100%</span>
+            </div>
+            <input id="resSlider" type="range" min="10" max="100" step="5" value="50" />
+            <p class="hint" id="resHint">Output: — × —</p>
+          </div>
+
+          <div class="control">
+            <div class="control-head">
+              <label for="qSlider">Quality</label>
+              <span id="qValue" class="control-value">medium</span>
+            </div>
+            <input id="qSlider" type="range" min="0" max="4" step="1" value="2" />
+            <div class="ticks">
+              <span>tiny</span><span>small</span><span>medium</span><span>nice</span><span>visually&nbsp;lossless</span>
+            </div>
+            <p class="hint">Lower quality = smaller file. Uses CRF on H.264.</p>
+          </div>
+
+          <div class="control">
+            <div class="control-head">
+              <label for="estimate">Estimated output</label>
+              <span id="estimate" class="control-value">—</span>
+            </div>
+            <p class="hint">A rough guess based on the chosen scale &amp; quality. Reality will vary by content.</p>
+          </div>
+
+          <details class="advanced">
+            <summary>Output &amp; saving</summary>
+            <div class="control">
+              <label for="filename">File name</label>
+              <input id="filename" type="text" placeholder="movie_smol.mp4" />
+            </div>
+            <div class="control">
+              <label>Save to</label>
+              <div class="radios">
+                <label><input type="radio" name="dest" value="downloads" checked /> Downloads (works everywhere)</label>
+                <label><input type="radio" name="dest" value="picker" id="destPicker" /> Pick a location each time <span class="muted small">(Chromium)</span></label>
+                <label><input type="radio" name="dest" value="folder" id="destFolder" /> Pick a folder, save here every time <span class="muted small">(Chromium)</span></label>
+              </div>
+              <button id="chooseFolderBtn" class="ghost" hidden>Choose folder…</button>
+              <p class="hint" id="folderHint" hidden></p>
+            </div>
+            <p class="hint warn">
+              Browsers can't save back to a video's original folder — they never see the path. Use one of
+              the options above instead.
+            </p>
+          </details>
+
+          <div class="actions">
+            <button id="processBtn" class="primary">Make it smol</button>
+            <button id="resetBtn" class="ghost">Pick another</button>
+          </div>
+        </div>
+      </div>
+
+      <div id="progressWrap" class="progress" hidden>
+        <div class="progress-bar"><div id="progressBar" class="progress-fill"></div></div>
+        <p id="progressText" class="hint">Loading the engine…</p>
+      </div>
+
+      <div id="resultWrap" class="result" hidden>
+        <h3>Done. <span id="resultDelta"></span></h3>
+        <div class="result-actions">
+          <a id="downloadLink" class="primary" download>Download</a>
+          <button id="saveAgainBtn" class="ghost" hidden>Save another copy</button>
+        </div>
+      </div>
+    </section>
+
+    <section id="about" class="card about">
+      <h2>What this is</h2>
+      <p>
+        smol video is a tiny installable web app that shrinks videos right in your browser
+        — no upload, no server. Drop a file, pull the sliders down, save it back to your device.
+      </p>
+      <h3>Honest limitations</h3>
+      <ul>
+        <li>
+          <strong>WMV is iffy.</strong> Older WMV1/WMV2 streams usually decode; newer VC-1
+          (WMV3 / WVC1) may fail.
+        </li>
+        <li>
+          <strong>"Same folder as the original" isn't possible.</strong> Browsers don't expose
+          file paths. Choose Downloads, a per-save picker, or a remembered folder instead.
+        </li>
+        <li>
+          <strong>Pick-a-folder &amp; per-save picker are Chromium only.</strong> Safari and
+          Firefox fall back to Downloads.
+        </li>
+        <li>
+          <strong>~2 GB ceiling.</strong> Transcoding runs in WebAssembly; very large 4K files
+          may run out of memory. We'll warn before starting.
+        </li>
+        <li>
+          <strong>It's slower than native FFmpeg.</strong> Expect minutes for long clips.
+        </li>
+        <li>
+          <strong>iOS PWAs are stricter</strong> on memory and storage; large files may not
+          finish on iPhone.
+        </li>
+      </ul>
+      <p class="muted small">
+        Encoding is H.264 + AAC into an .mp4 container. Audio is copied when possible.
+      </p>
+    </section>
+  </main>
+
+  <div id="toast" class="toast" hidden></div>
+
+  <script type="module" src="./app.js"></script>
+</body>
+</html>
