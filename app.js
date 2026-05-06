@@ -1,10 +1,22 @@
 // smol video — main app
-import { FFmpeg } from 'https://esm.sh/@ffmpeg/ffmpeg@0.12.10';
-import { fetchFile, toBlobURL } from 'https://esm.sh/@ffmpeg/util@0.12.1';
+// FFmpeg is loaded as a UMD <script> tag in index.html (window.FFmpegWASM)
+// so the worker stays a classic, self-contained, same-origin file.
+const { FFmpeg } = window.FFmpegWASM;
 
 // Bump on every push so we can tell at a glance which build is running
 // (also drives the SW cache key — keep them in sync with sw.js).
-const APP_VERSION = '0.4.0';
+const APP_VERSION = '0.5.0';
+
+// Tiny stand-ins for @ffmpeg/util's helpers — saves a CDN dependency.
+async function fetchFile(input) {
+  if (input instanceof Blob) return new Uint8Array(await input.arrayBuffer());
+  const res = await fetch(input);
+  return new Uint8Array(await res.arrayBuffer());
+}
+async function toBlobURL(url, mimeType) {
+  const buf = await (await fetch(url)).arrayBuffer();
+  return URL.createObjectURL(new Blob([buf], { type: mimeType }));
+}
 
 // ---------- DOM ----------
 const $ = (id) => document.getElementById(id);
@@ -57,7 +69,6 @@ const QUALITY_FACTOR = [0.35,  0.55,    1.0,      1.55,   2.4];
 
 const FFMPEG_VERSION = '0.12.10';
 const CORE_BASE = `https://unpkg.com/@ffmpeg/core@${FFMPEG_VERSION}/dist/umd`;
-const FFMPEG_BASE = `https://esm.sh/@ffmpeg/ffmpeg@${FFMPEG_VERSION}`;
 
 // ---------- Init ----------
 window.addEventListener('load', () => {
@@ -349,15 +360,24 @@ async function ensureFfmpeg() {
     const p = Math.max(0, Math.min(1, progress));
     setProgress(p, `Encoding… ${Math.round(p * 100)}%`);
   });
-  // FFmpeg.wasm needs to spin up a Worker. Browsers refuse to run a cross-origin
-  // script as a Worker, so we fetch the worker source from the CDN and turn it
-  // into a same-origin Blob URL ourselves — same trick we use for core / wasm.
-  const [classWorkerURL, coreURL, wasmURL] = await Promise.all([
-    toBlobURL(`${FFMPEG_BASE}/es2022/worker.js`, 'text/javascript'),
+  // No classWorkerURL on purpose. FFmpeg's UMD build defaults to a classic,
+  // self-contained worker (vendor/ffmpeg/814.ffmpeg.js, same-origin). Passing
+  // classWorkerURL forces type:"module", and the esm.sh module worker has
+  // leading-slash imports that 404 from a Blob — that's the silent hang we hit.
+  setProgress(0.05, 'Fetching ffmpeg-core (~30 MB)…');
+  const [coreURL, wasmURL] = await Promise.all([
     toBlobURL(`${CORE_BASE}/ffmpeg-core.js`, 'text/javascript'),
     toBlobURL(`${CORE_BASE}/ffmpeg-core.wasm`, 'application/wasm'),
   ]);
-  await ff.load({ classWorkerURL, coreURL, wasmURL });
+
+  setProgress(0.1, 'Starting the engine…');
+  // Fail loudly instead of hanging if anything inside the worker goes wrong.
+  await Promise.race([
+    ff.load({ coreURL, wasmURL }),
+    new Promise((_, reject) =>
+      setTimeout(() => reject(new Error('ffmpeg failed to start within 60 seconds')), 60_000)
+    ),
+  ]);
   state.ffmpeg = ff;
   return ff;
 }

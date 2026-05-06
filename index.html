@@ -9,7 +9,7 @@
   <link rel="manifest" href="./manifest.webmanifest" />
   <link rel="icon" href="./icons/icon.svg" type="image/svg+xml" />
   <link rel="apple-touch-icon" href="./icons/icon.svg" />
-  <link rel="stylesheet" href="./styles.css?v=0.4.0" />
+  <link rel="stylesheet" href="./styles.css?v=0.5.0" />
 </head>
 <body>
   <div class="bg-orbs" aria-hidden="true">
@@ -180,6 +180,10 @@
 
   <div id="toast" class="toast" hidden></div>
 
-  <script type="module" src="./app.js?v=0.4.0"></script>
+  <!-- FFmpeg.wasm UMD: defines window.FFmpegWASM. Must load before app.js so
+       its classic, self-contained worker (vendor/ffmpeg/814.ffmpeg.js) sits
+       same-origin with the page. -->
+  <script src="./vendor/ffmpeg/ffmpeg.js?v=0.5.0"></script>
+  <script type="module" src="./app.js?v=0.5.0"></script>
 </body>
 </html>

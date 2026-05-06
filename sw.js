@@ -4,7 +4,7 @@
 // Keep VERSION in sync with APP_VERSION in app.js — any change to either
 // rotates the cache key and forces an update.
 
-const VERSION = '0.4.0';
+const VERSION = '0.5.0';
 const CACHE = `smol-video-${VERSION}`;
 const SHELL = [
   './',
@@ -14,6 +14,8 @@ const SHELL = [
   './manifest.webmanifest',
   './icons/icon.svg',
   './icons/icon-maskable.svg',
+  './vendor/ffmpeg/ffmpeg.js',
+  './vendor/ffmpeg/814.ffmpeg.js',
 ];
 
 self.addEventListener('install', (event) => {
