@@ -53,6 +53,7 @@ const QUALITY_FACTOR = [0.35,  0.55,    1.0,      1.55,   2.4];
 
 const FFMPEG_VERSION = '0.12.10';
 const CORE_BASE = `https://unpkg.com/@ffmpeg/core@${FFMPEG_VERSION}/dist/umd`;
+const FFMPEG_BASE = `https://esm.sh/@ffmpeg/ffmpeg@${FFMPEG_VERSION}`;
 
 // ---------- Init ----------
 window.addEventListener('load', () => {
@@ -317,10 +318,15 @@ async function ensureFfmpeg() {
     const p = Math.max(0, Math.min(1, progress));
     setProgress(p, `Encoding… ${Math.round(p * 100)}%`);
   });
-  await ff.load({
-    coreURL: await toBlobURL(`${CORE_BASE}/ffmpeg-core.js`, 'text/javascript'),
-    wasmURL: await toBlobURL(`${CORE_BASE}/ffmpeg-core.wasm`, 'application/wasm'),
-  });
+  // FFmpeg.wasm needs to spin up a Worker. Browsers refuse to run a cross-origin
+  // script as a Worker, so we fetch the worker source from the CDN and turn it
+  // into a same-origin Blob URL ourselves — same trick we use for core / wasm.
+  const [classWorkerURL, coreURL, wasmURL] = await Promise.all([
+    toBlobURL(`${FFMPEG_BASE}/es2022/worker.js`, 'text/javascript'),
+    toBlobURL(`${CORE_BASE}/ffmpeg-core.js`, 'text/javascript'),
+    toBlobURL(`${CORE_BASE}/ffmpeg-core.wasm`, 'application/wasm'),
+  ]);
+  await ff.load({ classWorkerURL, coreURL, wasmURL });
   state.ffmpeg = ff;
   return ff;
 }
