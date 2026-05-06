@@ -1,8 +1,11 @@
 // smol video service worker
 // 1) Adds COOP/COEP headers so SharedArrayBuffer is available (needed by ffmpeg.wasm)
 // 2) Caches the app shell for offline / installability
+// Keep VERSION in sync with APP_VERSION in app.js — any change to either
+// rotates the cache key and forces an update.
 
-const CACHE = 'smol-video-v1';
+const VERSION = '0.4.0';
+const CACHE = `smol-video-${VERSION}`;
 const SHELL = [
   './',
   './index.html',
@@ -32,7 +35,11 @@ self.addEventListener('activate', (event) => {
 
 // Reload uncontrolled clients once so the new SW takes over and headers apply.
 self.addEventListener('message', (e) => {
-  if (e.data && e.data.type === 'SKIP_WAITING') self.skipWaiting();
+  if (!e.data) return;
+  if (e.data.type === 'SKIP_WAITING') self.skipWaiting();
+  if (e.data.type === 'GET_VERSION' && e.ports && e.ports[0]) {
+    e.ports[0].postMessage({ version: VERSION });
+  }
 });
 
 self.addEventListener('fetch', (event) => {
@@ -45,7 +52,9 @@ self.addEventListener('fetch', (event) => {
       try {
         response = await fetch(req);
       } catch (err) {
-        const cached = await caches.match(req);
+        // Offline fallback. ignoreSearch lets ./app.js?v=X match the
+        // precached ./app.js entry when we shipped a new version.
+        const cached = await caches.match(req, { ignoreSearch: true });
         if (cached) return withCoopCoep(cached);
         throw err;
       }

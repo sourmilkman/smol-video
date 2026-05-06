@@ -2,6 +2,10 @@
 import { FFmpeg } from 'https://esm.sh/@ffmpeg/ffmpeg@0.12.10';
 import { fetchFile, toBlobURL } from 'https://esm.sh/@ffmpeg/util@0.12.1';
 
+// Bump on every push so we can tell at a glance which build is running
+// (also drives the SW cache key — keep them in sync with sw.js).
+const APP_VERSION = '0.4.0';
+
 // ---------- DOM ----------
 const $ = (id) => document.getElementById(id);
 const dropzone = $('dropzone');
@@ -57,6 +61,7 @@ const FFMPEG_BASE = `https://esm.sh/@ffmpeg/ffmpeg@${FFMPEG_VERSION}`;
 
 // ---------- Init ----------
 window.addEventListener('load', () => {
+  showVersion();
   registerSW();
   hookInstallPrompt();
   hookDropzone();
@@ -64,10 +69,36 @@ window.addEventListener('load', () => {
   detectCapabilities();
 });
 
+function showVersion() {
+  console.log(`%c[smol video] v${APP_VERSION}`, 'color:#a78bfa;font-weight:bold');
+  const el = document.getElementById('appVersion');
+  if (el) el.textContent = `v${APP_VERSION}`;
+}
+
 function registerSW() {
-  if ('serviceWorker' in navigator && location.protocol !== 'file:') {
-    navigator.serviceWorker.register('./sw.js').catch(() => {});
-  }
+  if (!('serviceWorker' in navigator) || location.protocol === 'file:') return;
+  // Bust any HTTP caches on the SW script itself, so a refresh always picks up
+  // the newest service worker code.
+  navigator.serviceWorker
+    .register(`./sw.js?v=${APP_VERSION}`, { updateViaCache: 'none' })
+    .then((reg) => {
+      // Re-check every minute while the tab is open in case we ship a fix
+      // while the user has the app open.
+      setInterval(() => reg.update().catch(() => {}), 60_000);
+      reg.addEventListener('updatefound', () => {
+        const incoming = reg.installing;
+        if (!incoming) return;
+        incoming.addEventListener('statechange', () => {
+          // A new worker has installed AND we already had a controller —
+          // i.e. this is an update, not the first install.
+          if (incoming.state === 'installed' && navigator.serviceWorker.controller) {
+            showToast('New version available — reloading…', 'good', 2000);
+            setTimeout(() => location.reload(), 1500);
+          }
+        });
+      });
+    })
+    .catch(() => {});
 }
 
 function hookInstallPrompt() {
